@@ -1,3 +1,4 @@
+import { probeCloud } from './deployment/phase2-supabase/cloud-probe.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -108,5 +109,9 @@ const server = createServer(async (request, response) => {
 server.listen(Number(process.env.PORT || 10000), '0.0.0.0', () => {
   console.log(`Cloud benchmark listening on ${server.address().port}; starting synthetic render.`);
   void checkSupabase();
+  result.authenticatedSupabase = { database: 'checking', storage: 'checking' };
+  void probeCloud().then(value => { result.authenticatedSupabase = value; }).catch(() => {
+    result.authenticatedSupabase = { database: 'failed', storage: 'failed' };
+  });
   void benchmark();
 });
