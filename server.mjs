@@ -1,3 +1,4 @@
+import { openGoogleAuthTest } from './deployment/phase4-google/auth-test.mjs';
 import { probeGemini } from './deployment/phase3-gemini/gemini-probe.mjs';
 import { probeApplication } from './deployment/phase2-supabase/application-probe.mjs';
 import { probeCloud } from './deployment/phase2-supabase/cloud-probe.mjs';
@@ -88,11 +89,19 @@ async function checkSupabase() {
   result.supabase = results;
 }
 
+let authTest = null;
+result.googleSignIn = 'pending';
+void openGoogleAuthTest().then(test => {
+  authTest = test;
+  result.googleSignIn = test ? (test.enabled ? 'configured' : 'failed') : 'pending';
+}).catch(() => { result.googleSignIn = 'failed'; });
+
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
-  if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
   try {
+    if (authTest && await authTest.handle(request,response)) return;
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
     if (request.url === '/health') { response.writeHead(200).end('ok'); return; }
     if (request.url === '/status') { response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result, null, 2)); return; }
     if (request.url === '/result.mp4' && result.status === 'passed') {
