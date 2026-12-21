@@ -65,6 +65,26 @@ async function benchmark() {
   }
 }
 
+
+async function checkSupabase() {
+  const base = 'https://dxiuidnadijbyrwsncgb.supabase.co';
+  const checks = [
+    ['databaseGateway', '/rest/v1/', [401]],
+    ['privateStorage', '/storage/v1/object/public/source-media/phase1-synthetic-connectivity.png', [400, 401, 403, 404]],
+  ];
+  const results = {};
+  for (const [name, path, expected] of checks) {
+    try {
+      const response = await fetch(base + path, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+      await response.arrayBuffer();
+      results[name] = { httpStatus: response.status, passed: expected.includes(response.status) };
+    } catch {
+      results[name] = { passed: false, message: 'HTTPS request failed' };
+    }
+  }
+  result.supabase = results;
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -87,5 +107,6 @@ const server = createServer(async (request, response) => {
 });
 server.listen(Number(process.env.PORT || 10000), '0.0.0.0', () => {
   console.log(`Cloud benchmark listening on ${server.address().port}; starting synthetic render.`);
+  void checkSupabase();
   void benchmark();
 });
