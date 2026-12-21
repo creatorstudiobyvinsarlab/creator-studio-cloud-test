@@ -1,3 +1,4 @@
+import { probeGemini } from './deployment/phase3-gemini/gemini-probe.mjs';
 import { probeApplication } from './deployment/phase2-supabase/application-probe.mjs';
 import { probeCloud } from './deployment/phase2-supabase/cloud-probe.mjs';
 import { createServer } from 'node:http';
@@ -115,7 +116,12 @@ server.listen(Number(process.env.PORT || 10000), '0.0.0.0', () => {
     result.authenticatedSupabase = { database: 'failed', storage: 'failed' };
   });
   result.applicationIntegration = 'checking';
+  result.gemini = { status:'pending', model:'gemini-3.8-flash-tts' };
   void benchmark().then(async () => {
     result.applicationIntegration = result.status === 'passed' ? await probeApplication(join(work, 'result.mp4')) : 'failed';
-  }).catch(() => { result.applicationIntegration = 'failed'; });
+    if (result.applicationIntegration === 'passed') {
+      if (process.env.GEMINI_TEST_ON_START === '1' && process.env.GEMINI_API_KEY) result.gemini.status = 'checking';
+      result.gemini = await probeGemini(join(work, 'result.mp4'));
+    }
+  }).catch(() => { if(result.applicationIntegration === 'passed') result.gemini.status='failed'; else result.applicationIntegration='failed'; });
 });
