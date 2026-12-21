@@ -8,6 +8,7 @@ COPY server.mjs .
 COPY studio ./studio
 COPY deployment/phase2-supabase ./deployment/phase2-supabase
 COPY deployment/phase3-gemini ./deployment/phase3-gemini
+COPY deployment/phase4-google ./deployment/phase4-google
 USER node
 ENV PORT=10000
 CMD ["node", "server.mjs"]
