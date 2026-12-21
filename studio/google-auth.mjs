@@ -144,6 +144,7 @@ export function googleRoutes({ accounts, page, escapeHtml, clientId, clientSecre
         return show('Google could not complete sign-in', `<p>${escapeHtml(message)}</p>${restart}`, 502);
       }
       const result = await accounts.loginWithGoogle(identity.subject, identity.email);
+      if (result.status === 'not-allowed') return show('This account is not enabled for cloud testing', restart, 403);
       if (result.status === 'existing-account') {
         return show('This email already has a Creator Studio account',
           `<p>Contact the Studio operator to recover access to the existing workspace.</p>${restart}`, 409);

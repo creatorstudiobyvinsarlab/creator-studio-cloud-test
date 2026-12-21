@@ -4,11 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY server.mjs .
 COPY studio ./studio
-COPY deployment/phase2-supabase ./deployment/phase2-supabase
-COPY deployment/phase3-gemini ./deployment/phase3-gemini
-COPY deployment/phase4-google ./deployment/phase4-google
 USER node
-ENV PORT=10000
-CMD ["node", "server.mjs"]
+ENV PORT=10000 NODE_ENV=production STUDIO_STORAGE_MODE=cloud
+CMD ["node", "studio/server.mjs"]

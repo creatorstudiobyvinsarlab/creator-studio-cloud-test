@@ -1,0 +1,25 @@
+:root {
+  color-scheme:light;
+  --bg:#faf9f4;
+  --paper:#fffef9;
+  --ink:#18251f;
+  --dim:#515d55;
+  --rule:#ccd0c5;
+  --lime:#d2fa76;
+  --violet:#d6c7fb;
+  --coral:#f7a38a;
+  --focus:#6540b5;
+  --radius:22px;
+  --space:clamp(54px,7vw,104px);
+}
+
+[data-theme=dark] {
+  color-scheme:dark;
+  --bg:#141c18;
+  --paper:#202b24;
+  --ink:#f2f5ed;
+  --dim:#b4c1b6;
+  --rule:#425045;
+  --focus:#d2fa76;
+}
+
