@@ -1,3 +1,4 @@
+import { probeApplication } from './deployment/phase2-supabase/application-probe.mjs';
 import { probeCloud } from './deployment/phase2-supabase/cloud-probe.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -113,5 +114,8 @@ server.listen(Number(process.env.PORT || 10000), '0.0.0.0', () => {
   void probeCloud().then(value => { result.authenticatedSupabase = value; }).catch(() => {
     result.authenticatedSupabase = { database: 'failed', storage: 'failed' };
   });
-  void benchmark();
+  result.applicationIntegration = 'checking';
+  void benchmark().then(async () => {
+    result.applicationIntegration = result.status === 'passed' ? await probeApplication(join(work, 'result.mp4')) : 'failed';
+  }).catch(() => { result.applicationIntegration = 'failed'; });
 });
