@@ -415,6 +415,10 @@ footer.shell { display:grid; grid-template-columns:1fr 1fr; gap:24px; padding-bl
   .hero-film { padding:10px; box-shadow:4px 5px 0 var(--coral); }.brand { font-size:1rem; gap:5px; }.brand i { width:27px; height:27px; }
   .top,.tools { gap:5px; }.theme-toggle,.menu summary { width:34px; height:36px; }.top .primary { font-size:.75rem; padding:7px 10px; gap:4px; }
   .actions .button { padding:10px 15px; }.film-cover { aspect-ratio:1.6; }.chapter-inner { padding:22px 0; }
+  .contact-email { display:block; position:relative; min-height:0; padding-block:20px 24px; }
+  .contact-email small { padding-right:54px; }
+  .contact-email strong { margin-top:16px; font-size:clamp(.82rem,3.65vw,1.05rem); line-height:1.35; }
+  .contact-arrow { position:absolute; right:0; top:17px; }
 }
 @media(prefers-reduced-motion:no-preference) {
   .hero-film { animation:film-arrive .55s ease-out both; }.floating-shot { animation:shot-arrive .7s ease-out both; }
