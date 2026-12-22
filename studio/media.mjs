@@ -78,13 +78,17 @@ async function importMediaFiles(request, projects, projectId, title, options) {
     }
     const hasAudio = info.streams.some((stream) => stream.codec_type === 'audio');
     if (image || (kind === 'video' && hasAudio && options.muteSound)) {
+      // Retain the image's display dimensions up to the cloud ceiling.
+      // The final assembly scales to 1080p, so upscaling a small still here
+      // only increases encoding time and temporary storage.
       const imageFilter = projects.uploadLimit
-        ? "scale=w='max(2,trunc(min(1920,1920*dar)/2)*2)':h='max(2,trunc(min(1920,1920/dar)/2)*2)',setsar=1,format=yuv420p"
+        ? "scale=w='max(2,trunc(min(min(ih*dar,1920),1920*dar)/2)*2)':h='max(2,trunc(min(min(ih,1920),1920/dar)/2)*2)',setsar=1,format=yuv420p"
         : 'scale=1920:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,format=yuv420p';
       const inputs = image
         ? ['-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', '30', '-c:v', codec,
           '-i', partial, '-t', String(imageSeconds), '-vf', imageFilter,
-          '-c:v', 'libx264', '-preset', 'fast']
+          '-c:v', 'libx264', '-preset', projects.uploadLimit ? 'veryfast' : 'fast',
+          ...(projects.uploadLimit ? ['-threads', '1'] : [])]
         : ['-i', partial, '-c:v', 'copy'];
       await probeFile('ffmpeg', ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-n',
         ...(projects.uploadLimit ? ['-filter_threads', '1'] : []),
@@ -373,3 +377,4 @@ export async function cleanFailedExport(projects, { project_id: projectId, id })
     if (result.status === 'rejected') console.warn('Failed export cleanup will be retried on restart:', result.reason.code);
   }
 }
+
