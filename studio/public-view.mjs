@@ -1,4 +1,6 @@
-const sections = [['demo', 'How It Works'], ['features', 'Features'], ['why', 'Why Creator Studio'], ['pricing', 'Pricing']];
+const sections = [['demo', 'How It Works'], ['why', 'Why Creator Studio'], ['pricing', 'Pricing'], ['contact', 'Contact Us']];
+const feedbackEmail = 'creatorstudiobyvinsarlabs@gmail.com';
+const feedbackUrl = 'https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=creatorstudiobyvinsarlabs%40gmail.com&amp;su=Creator%20Studio%20Feedback';
 
 export const brand = () => '<a href="/" class="brand" aria-label="Creator Studio home"><i aria-hidden="true"></i>Creator Studio</a>';
 export const action = (url, label = 'Get Started') => `<a class="button primary" href="${url}">${label} <span aria-hidden="true">↗</span></a>`;
@@ -13,5 +15,8 @@ export function header(toggle, signedIn = false) {
 }
 
 export function footer(signedIn) {
-  return `<footer class="shell"><div>${brand()}<p>A video editor for Shorts, Reels, and landscape stories.</p></div><nav aria-label="Footer navigation">${links()}<a href="${signedIn ? '/projects' : '/login'}">${signedIn ? 'Projects' : 'Log In / Sign Up'}</a></nav></footer>`;
+  return `<footer class="shell" id="contact"><div>${brand()}<p>A video editor for Shorts, Reels, and landscape stories.</p></div>
+    <div class="footer-contact"><h3>Contact Us</h3><p>Questions or feedback? We'd love to hear from you.</p><a href="${feedbackUrl}" target="_blank" rel="noopener noreferrer">${feedbackEmail}</a></div>
+    <nav aria-label="Footer navigation">${links()}<a href="${signedIn ? '/projects' : '/login'}">${signedIn ? 'Projects' : 'Log In / Sign Up'}</a></nav>
+    <p class="copyright">© ${new Date().getFullYear()} Creator Studio by VinSar Lab. All rights reserved.</p></footer>`;
 }

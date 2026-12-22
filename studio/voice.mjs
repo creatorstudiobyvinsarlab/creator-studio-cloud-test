@@ -19,7 +19,7 @@ export async function generateGeminiVoiceover(projects, projectId, script, apiKe
     const locale = narrationLanguages.get(language);
     content.annotations = [{ type: 'speech_metadata', style: `Read the script verbatim with natural ${locale} pronunciation and accent.` }];
   }
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const request = () => fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     redirect: 'error',
     headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
@@ -31,6 +31,17 @@ export async function generateGeminiVoiceover(projects, projectId, script, apiKe
     }),
     signal: AbortSignal.timeout(90000),
   });
+  let response;
+  try {
+    response = await request();
+    if (response.status === 503) {
+      await response.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      response = await request();
+    }
+  } catch {
+    throw new PublicError('Gemini is taking longer than expected or could not connect. Your script was saved. Try again.');
+  }
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     const reasons = new Set(['API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',

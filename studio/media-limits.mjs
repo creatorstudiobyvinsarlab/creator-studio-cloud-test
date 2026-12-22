@@ -15,10 +15,11 @@ export const ownerBytes = limit('STUDIO_USER_MEDIA_MIB', 2048) * MiB;
 const diskReserve = limit('STUDIO_FREE_DISK_MIB', 512) * MiB;
 export const renderMs = limit('STUDIO_RENDER_SECONDS', 600) * 1000;
 const concurrency = limit('STUDIO_FFMPEG_CONCURRENCY', 1);
+const cloudMode = process.env.STUDIO_STORAGE_MODE === 'cloud';
 const context = new AsyncLocalStorage();
 const reservations = new Set();
-const waiting = [];
-let active = 0;
+const encoding = { active: 0, limit: concurrency, waiting: [] };
+const metadata = { active: 0, limit: 2, waiting: [] };
 
 export class MediaLimitError extends PublicError {
   constructor(kind, message) {
@@ -68,16 +69,16 @@ export function chargeBytes(size) {
   budget.remaining -= size;
 }
 
-async function acquire(deadline) {
-  if (active < concurrency) { active++; return; }
-  if (waiting.length >= 64) throw new PublicError('Media processor busy. Try again shortly.');
+async function acquire(queue, deadline) {
+  if (queue.active < queue.limit) { queue.active++; return; }
+  if (queue.waiting.length >= 64) throw new PublicError('Media processor busy. Try again shortly.');
   await new Promise((resolveSlot, reject) => {
     const grant = () => { clearTimeout(timer); resolveSlot(); };
     const timer = setTimeout(() => {
-      waiting.splice(waiting.indexOf(grant), 1);
+      queue.waiting.splice(queue.waiting.indexOf(grant), 1);
       reject(new MediaLimitError('timeout', 'Media processing time limit reached.'));
     }, Math.max(1, deadline - Date.now()));
-    waiting.push(grant);
+    queue.waiting.push(grant);
   });
 }
 
@@ -100,9 +101,13 @@ function execute(tool, args, cwd, expires) {
 
 export async function probeFile(tool, args, options) {
   const { budget, deadline } = context.getStore();
-  const expires = Math.min(deadline, Date.now() + options.timeout);
-  await acquire(expires);
+  // Cloud media validation should remain responsive during a video export.
+  // FFprobe reads metadata, while FFmpeg still has a single encoding slot.
+  const queue = cloudMode && tool === 'ffprobe' ? metadata : encoding;
+  const waitDeadline = Math.min(deadline, Date.now() + (cloudMode && tool === 'ffmpeg' ? 300_000 : options.timeout));
+  await acquire(queue, waitDeadline);
   try {
+    const expires = cloudMode ? Math.min(deadline, Date.now() + options.timeout) : waitDeadline;
     const timeout = expires - Date.now();
     if (timeout <= 0) throw new MediaLimitError('timeout', 'Media processing time limit reached.');
     let output;
@@ -123,8 +128,8 @@ export async function probeFile(tool, args, options) {
     if (error.killed) throw new MediaLimitError('timeout', 'Media processing time limit reached.');
     throw error;
   } finally {
-    const next = waiting.shift();
+    const next = queue.waiting.shift();
     if (next) next();
-    else active--;
+    else queue.active--;
   }
 }

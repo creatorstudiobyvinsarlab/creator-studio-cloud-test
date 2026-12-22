@@ -20,7 +20,8 @@ const formats = {
 };
 
 export async function importMedia(request, projects, projectId, title, options = {}) {
-  const maximum = projects.uploadLimit ?? maxBytes;
+  const audio = formats[extname(title).toLowerCase()]?.[0] === 'audio';
+  const maximum = audio ? projects.audioUploadLimit ?? maxBytes : projects.uploadLimit ?? maxBytes;
   return withMediaBudget(projects, projectId, maximum * 2 + 8192, () => importMediaFiles(request, projects, projectId, title, options));
 }
 
@@ -55,6 +56,7 @@ async function importMediaFiles(request, projects, projectId, title, options) {
     } finally {
       await file.close();
     }
+    options.onReceived?.();
 
     let info;
     try {
@@ -85,6 +87,7 @@ async function importMediaFiles(request, projects, projectId, title, options) {
           '-c:v', 'libx264', '-preset', 'fast']
         : ['-i', partial, '-c:v', 'copy'];
       await probeFile('ffmpeg', ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-n',
+        ...(projects.uploadLimit ? ['-filter_threads', '1'] : []),
         ...inputs, '-map', '0:v:0', '-an', '-movflags', '+faststart', '-f', 'mp4', converted],
       { timeout: 180000, windowsHide: true });
     }
@@ -202,12 +205,18 @@ async function cutVideoFiles(projects, projectId, source, form) {
   let committed = false;
   try {
     await projects.ensureMedia?.(projectId, source.kind, source.id);
+    // An entire H.264 source can be remuxed without encoding it again. The
+    // export stage still normalizes the final video to its selected profile.
+    const fullCloudClip = projects.uploadLimit && startMs === 0 && endMs === source.duration_ms;
+    const encoding = fullCloudClip
+      ? ['-c:v', 'copy', '-c:a', 'aac']
+      : ['-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset',
+        projects.uploadLimit ? 'veryfast' : 'fast', ...(projects.uploadLimit ? ['-threads', '1'] : []), '-c:a', 'aac'];
     await probeFile('ffmpeg', [
       '-nostdin', '-v', 'error', '-n', '-ss', String(startMs / 1000),
       '-i', projects.mediaPath(projectId, source.kind, source.id),
-      '-t', String((endMs - startMs) / 1000),
-      '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'fps=30,format=yuv420p',
-      '-c:v', 'libx264', '-preset', 'fast', '-c:a', 'aac', '-movflags', '+faststart', '-f', 'mp4', partial,
+      ...(fullCloudClip ? [] : ['-t', String((endMs - startMs) / 1000)]),
+      '-map', '0:v:0', '-map', '0:a:0?', ...encoding, '-movflags', '+faststart', '-f', 'mp4', partial,
     ], { timeout: 180000, windowsHide: true });
     const { stdout } = await probeFile('ffprobe', [
       '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration',
@@ -268,7 +277,8 @@ async function renderAssemblyFiles(projects, project, id, cuts, audioClips, musi
       const name = `clip-${normalized.size}.mp4`;
       await run([
         ...inputArgs(cut, projects.slicePath(project.id, cut.id)), '-map', '0:v:0', '-vf', filter,
-        '-an', '-c:v', 'libx264', '-preset', 'fast', ...(projects.uploadLimit ? ['-threads','1'] : []), '-video_track_timescale', '30000', name,
+        '-an', '-c:v', 'libx264', '-preset', projects.uploadLimit ? 'veryfast' : 'fast',
+        ...(projects.uploadLimit ? ['-threads','1'] : []), '-video_track_timescale', '30000', name,
       ]);
       normalized.set(key, name);
       if (hasClipSound) {

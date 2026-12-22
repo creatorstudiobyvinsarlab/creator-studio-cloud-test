@@ -84,7 +84,7 @@
 }
 .projects-page .dashboard-filters button,.dashboard-filters .filter-menu summary { padding:0 13px; font-weight:650; }
 .projects-page .filter-menu .filter-applied,.projects-page .category-tabs [aria-pressed=true],.projects-page .project-views [aria-pressed=true] {
-  color:#18251f; background:var(--lime); border-color:#92b44c;
+  color:#18251f; background:var(--lime); border-color:#c87535;
 }
 .category-tabs small { font:inherit; opacity:.8; margin-left:5px; }
 .filter-menu { position:relative; }

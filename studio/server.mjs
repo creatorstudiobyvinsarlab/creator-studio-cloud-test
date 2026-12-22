@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openProjectStore } from './project-store.mjs';
 import { openPostgresConnection } from './postgres-connection.mjs';
+import { ensureCloudCutDuration } from './cloud-schema.mjs';
 import { openPostgresProjectStore } from './postgres-project-store.mjs';
 import { createSupabaseStorage } from './supabase-storage.mjs';
 import { cleanFailedExport, cutVideo, importMedia, renderAssembly, serveMedia, trimUploadedAudio } from './media.mjs';
@@ -35,14 +36,19 @@ if (process.env.NODE_ENV === 'production' && (!publicUrl || !process.env.GOOGLE_
 }
 const cloudMode = process.env.STUDIO_STORAGE_MODE === 'cloud';
 if (process.env.NODE_ENV === 'production' && !cloudMode) throw new Error('Production requires cloud storage mode.');
+const cloudPool = cloudMode ? await openPostgresConnection({
+  connectionString: process.env.SUPABASE_DB_URL, ca: process.env.SUPABASE_DB_CA,
+}) : null;
+if (cloudPool) await ensureCloudCutDuration(cloudPool);
 const projects = cloudMode ? openPostgresProjectStore(
-  await openPostgresConnection({ connectionString: process.env.SUPABASE_DB_URL, ca: process.env.SUPABASE_DB_CA }),
+  cloudPool,
   createSupabaseStorage({ url: process.env.SUPABASE_URL, secretKey: process.env.SUPABASE_SECRET_KEY }),
   await mkdtemp(join(tmpdir(), 'creator-studio-cloud-')),
 ) : openProjectStore(resolve(process.env.STUDIO_DATA_DIR ?? '.studio-data'), { worker: true });
 const importing = new Set();
 const projectMutations = new Set();
-let cuttingProject = null;
+const cuttingProjects = new Set();
+const mediaJobs = new Map();
 let workerActive = false;
 const generatingVoice = new Set();
 const geminiKey = process.env.GEMINI_API_KEY?.trim();
@@ -212,6 +218,37 @@ const signInAccounts = testEmail ? {
     return projects.accounts.loginWithGoogle(subject, email);
   },
 } : projects.accounts;
+// A cloud proxy can close a long request while the media operation is still
+// running. Acknowledge the operation after input is received and report its
+// actual result through an authenticated, project-scoped status request.
+async function runMediaJob(response, projectId, task, failureMessage, { waitForInput = false, next } = {}) {
+  for (const [id, job] of mediaJobs) {
+    if (job.status !== 'processing' && job.finished < Date.now() - 20 * 60_000) mediaJobs.delete(id);
+  }
+  if (mediaJobs.size >= 256) throw new PublicError('Media processing is busy. Try again shortly.');
+  const id = randomUUID();
+  const job = { projectId, status: 'processing' };
+  let accepted = false;
+  const accept = () => {
+    if (accepted) return;
+    accepted = true;
+    mediaJobs.set(id, job);
+    response.writeHead(202, { 'Content-Type': 'application/json; charset=utf-8' });
+    response.end(JSON.stringify({ statusUrl: `/projects/${projectId}/jobs/${id}` }));
+  };
+  if (!waitForInput) accept();
+  try {
+    await task(accept);
+    accept();
+    Object.assign(job, { status: 'ready', next });
+  } catch (error) {
+    if (!accepted) throw error;
+    Object.assign(job, { status: 'failed', message: error instanceof PublicError ? error.message : failureMessage });
+    if (!(error instanceof PublicError)) console.warn('Cloud media operation failed.');
+  } finally {
+    job.finished = Date.now();
+  }
+}
 const google = googleRoutes({
   accounts: signInAccounts, page: renderAuthPage, escapeHtml,
   clientId: process.env.GOOGLE_CLIENT_ID?.trim(),
@@ -320,27 +357,49 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
       return response.end(workspaceClient);
     }
-    const match = /^\/projects\/([a-f0-9-]{36})(?:\/(rename|duplicate|delete|media|cut|slices|assembly|exports|voice|manage-media|manage-cut|trim-audio)(?:\/([a-f0-9-]{36}))?)?$/.exec(pathname);
+    const match = /^\/projects\/([a-f0-9-]{36})(?:\/(rename|duplicate|delete|media|cut|slices|assembly|exports|voice|manage-media|manage-cut|trim-audio|jobs)(?:\/([a-f0-9-]{36}))?)?$/.exec(pathname);
     const project = match && await projects.get(match[1], account.id);
     if (project) {
       const path = `/projects/${project.id}`;
+      if (match[2] === 'jobs' && match[3] && request.method === 'GET') {
+        const job = mediaJobs.get(match[3]);
+        if (job?.projectId !== project.id) return page(response, 'Media job unavailable', '', 404);
+        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return response.end(JSON.stringify({ status: job.status, message: job.message, next: job.next }));
+      }
+      if (match[2] === 'exports' && !match[3] && request.method === 'GET') {
+        const latest = (await projects.listExports(project.id))[0];
+        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return response.end(JSON.stringify({ status: latest?.status ?? 'none' }));
+      }
       if (cloudMode && request.method === 'POST') {
-        if (projectMutations.has(project.id)) return page(response, 'Project is processing another change', `<p><a href="${path}">Try again</a></p>`, 409);
+        if (projectMutations.has(project.id)) {
+          if (['media', 'cut', 'trim-audio', 'voice'].includes(match[2])) {
+            response.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return response.end('Another media operation is still processing in this project. Wait for it to finish and try again.');
+          }
+          return page(response, 'Project is processing another change', `<p><a href="${path}">Try again</a></p>`, 409);
+        }
         projectMutations.add(project.id);
         lockedProject = project.id;
       }
       if (match[2] === 'trim-audio' && match[3] && request.method === 'POST') {
         const asset = await projects.getMedia(project.id, match[3]);
         if (asset?.kind !== 'audio' || await isGeneratedAudio(asset)) return page(response, 'Uploaded audio not found', '', 404);
-        if (await projects.hasRender(project.id) || cuttingProject) {
+        if (await projects.hasRender(project.id) || cuttingProjects.has(project.id)) {
           response.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' });
           return response.end('Wait for the current media job to finish.');
         }
-        cuttingProject = project.id;
+        cuttingProjects.add(project.id);
         try {
-          const id = await trimUploadedAudio(projects, project.id, asset, await readForm(request));
-          await projects.replaceAsset('media', project.id, asset.id, id);
-          removeClipFile(projects.mediaPath(project.id, 'audio', asset.id));
+          const form = await readForm(request);
+          const task = async () => {
+            const id = await trimUploadedAudio(projects, project.id, asset, form);
+            await projects.replaceAsset('media', project.id, asset.id, id);
+            removeClipFile(projects.mediaPath(project.id, 'audio', asset.id));
+          };
+          if (cloudMode) return await runMediaJob(response, project.id, task, 'Could not trim this clip. Try again.');
+          await task();
           response.writeHead(201);
           return response.end();
         } catch (error) {
@@ -348,7 +407,7 @@ const server = createServer(async (request, response) => {
           response.writeHead(error instanceof PublicError ? 400 : 500, { 'Content-Type': 'text/plain; charset=utf-8' });
           return response.end(error instanceof PublicError ? error.message : 'Could not trim this clip.');
         } finally {
-          cuttingProject = null;
+          cuttingProjects.delete(project.id);
         }
       }
       if (['manage-media', 'manage-cut'].includes(match[2]) && match[3] && request.method === 'POST') {
@@ -358,7 +417,7 @@ const server = createServer(async (request, response) => {
         const form = await readForm(request);
         const section = asset.kind === 'audio' ? 'voice' : 'video-workspace';
         if (form.get('intent') === 'delete') {
-          if (await projects.hasRender(project.id) || cuttingProject === project.id || generatingVoice.has(project.id)) {
+          if (await projects.hasRender(project.id) || cuttingProjects.has(project.id) || generatingVoice.has(project.id)) {
             return page(response, 'Wait for project processing to finish', `<a href="${path}#${section}">Back to project</a>`, 409);
           }
           const dependents = type === 'media' && asset.kind === 'video'
@@ -395,15 +454,20 @@ const server = createServer(async (request, response) => {
         try {
           const voice = form.get('voice') ?? 'Kore';
           const language = form.get('language') ?? 'auto';
-          const id = geminiKey
-            ? await generateGeminiVoiceover(projects, project.id, script, voiceKey, voice, language)
-            : await generateVoiceover(projects, project.id, script, voiceKey);
-          await projects.saveVoiceSource(id, script, geminiKey ? voice : null, geminiKey ? language : null);
-          if (title) await projects.renameAsset('media', project.id, id, title);
-          if (previousId) {
-            await projects.replaceAsset('media', project.id, previousId, id);
-            removeClipFile(projects.mediaPath(project.id, 'audio', previousId));
-          }
+          const task = async () => {
+            const id = geminiKey
+              ? await generateGeminiVoiceover(projects, project.id, script, voiceKey, voice, language)
+              : await generateVoiceover(projects, project.id, script, voiceKey);
+            await projects.saveVoiceSource(id, script, geminiKey ? voice : null, geminiKey ? language : null);
+            if (title) await projects.renameAsset('media', project.id, id, title);
+            if (previousId) {
+              await projects.replaceAsset('media', project.id, previousId, id);
+              removeClipFile(projects.mediaPath(project.id, 'audio', previousId));
+            }
+          };
+          if (cloudMode) return await runMediaJob(response, project.id, task,
+            'Voice generation failed. Your script was saved. Try again.', { next: `${path}?voice=generated#voice` });
+          await task();
           return redirect(response, `${path}?voice=generated#voice`);
         } catch (error) {
           response.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -423,7 +487,7 @@ const server = createServer(async (request, response) => {
         return await serveMedia(request, response, asset, projects.exportPath(project.id, asset.id));
       }
       if (match[2] === 'exports' && !match[3] && request.method === 'POST') {
-        if (cuttingProject === project.id || generatingVoice.has(project.id)) {
+        if (cuttingProjects.has(project.id) || generatingVoice.has(project.id)) {
           return redirect(response, `${path}?export=busy#exports`);
         }
         const { audio: narrations, cuts } = await projects.getAssembly(project.id);
@@ -471,22 +535,26 @@ const server = createServer(async (request, response) => {
       if (match[2] === 'cut' && match[3] && request.method === 'POST') {
         const source = await projects.getMedia(project.id, match[3]);
         if (source?.kind !== 'video') return page(response, 'Video not found', '', 404);
-        if (await projects.hasRender(project.id) || cuttingProject) {
+        if (await projects.hasRender(project.id) || cuttingProjects.has(project.id)) {
           response.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' });
           return response.end('Wait for the current media job to finish.');
         }
-        cuttingProject = project.id;
+        cuttingProjects.add(project.id);
         try {
           const form = await readForm(request);
           const previousId = form.get('replace');
           if (previousId && (await projects.getSlice(project.id, previousId))?.source_id !== source.id) {
             throw new PublicError('Choose a cut from this source video.');
           }
-          const id = await cutVideo(projects, project.id, source, form);
-          if (previousId) {
-            await projects.replaceAsset('slice', project.id, previousId, id);
-            removeClipFile(projects.slicePath(project.id, previousId));
-          }
+          const task = async () => {
+            const id = await cutVideo(projects, project.id, source, form);
+            if (previousId) {
+              await projects.replaceAsset('slice', project.id, previousId, id);
+              removeClipFile(projects.slicePath(project.id, previousId));
+            }
+          };
+          if (cloudMode) return await runMediaJob(response, project.id, task, 'Could not save the cut. Try again.');
+          await task();
           response.writeHead(201);
           return response.end();
         } catch (error) {
@@ -494,7 +562,7 @@ const server = createServer(async (request, response) => {
           response.writeHead(error instanceof PublicError ? 400 : 500, { 'Content-Type': 'text/plain; charset=utf-8' });
           return response.end(error instanceof PublicError ? error.message : 'Could not save the cut. Try a shorter range.');
         } finally {
-          cuttingProject = null;
+          cuttingProjects.delete(project.id);
         }
       }
       if (match[2] === 'media' && match[3] && ['GET', 'HEAD'].includes(request.method)) {
@@ -512,10 +580,12 @@ const server = createServer(async (request, response) => {
         try {
           const title = new URL(request.url, localOrigin).searchParams.get('filename') ?? '';
           const sound = searchParams.get('sound');
-          await importMedia(request, projects, project.id, title, {
+          const task = onReceived => importMedia(request, projects, project.id, title, {
             muteSound: sound === 'mute', keepSound: sound === 'keep',
-            imageSeconds: searchParams.get('seconds') ?? 3,
+            imageSeconds: searchParams.get('seconds') ?? 3, onReceived,
           });
+          if (cloudMode) return await runMediaJob(response, project.id, task, 'Import could not be completed. Try again.', { waitForInput: true });
+          await task();
           response.writeHead(201);
           return response.end();
         } catch (error) {
@@ -789,7 +859,7 @@ const server = createServer(async (request, response) => {
         const form = await readForm(request);
         const fromDashboard = form.get('return') === 'dashboard';
         if (importing.has(project.id) || generatingVoice.has(project.id) ||
-            cuttingProject === project.id || await projects.hasRender(project.id)) {
+            cuttingProjects.has(project.id) || await projects.hasRender(project.id)) {
           if (fromDashboard) return redirect(response, '/projects?notice=busy#project-library');
           return page(response, 'Media operation in progress', `<p><a href="${path}">Back to project</a></p>`, 409);
         }

@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS creator_studio.slices (
   title text NOT NULL,
   start_ms bigint NOT NULL CHECK (start_ms >= 0),
   end_ms bigint NOT NULL CHECK (end_ms > start_ms),
-  duration_ms bigint NOT NULL CHECK (duration_ms = end_ms - start_ms),
+  duration_ms bigint NOT NULL CONSTRAINT slices_duration_positive CHECK (duration_ms > 0),
   seq bigint GENERATED ALWAYS AS IDENTITY,
   FOREIGN KEY (project_id, source_id) REFERENCES creator_studio.media(project_id, id) ON DELETE CASCADE
 );

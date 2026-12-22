@@ -5,6 +5,33 @@
   const dialogStatus = libraryDialog.querySelector('#library-dialog-status');
   let expandedLibrary;
   const uploadNoticeKey = 'studio-upload:' + location.pathname;
+  async function waitForMediaJob(statusUrl, feedback, description) {
+    const started = Date.now();
+    let networkFailures = 0;
+    for (;;) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const seconds = Math.floor((Date.now() - started) / 1000);
+      feedback.textContent = description + ' · ' + seconds + 's elapsed';
+      let result;
+      try {
+        result = await fetch(statusUrl, { cache: 'no-store' });
+      } catch {
+        if (++networkFailures < 5) continue;
+        throw new Error('Connection interrupted. Reload the project and check the result before trying again.');
+      }
+      if (result.status === 404 || result.status === 401 || result.redirected) {
+        throw new Error('Processing status is unavailable. Reload the project and check your clips before trying again.');
+      }
+      if (!result.ok) {
+        if (++networkFailures < 5) continue;
+        throw new Error('Could not check processing status. Reload the project before trying again.');
+      }
+      networkFailures = 0;
+      const job = await result.json();
+      if (job.status === 'ready') return job;
+      if (job.status === 'failed') throw new Error(job.message || 'Media processing failed. Try again.');
+    }
+  }
   function restoreLibrary() {
     if (!expandedLibrary) return;
     const { grid, parent, next, scrollTop, trigger } = expandedLibrary;
@@ -201,7 +228,10 @@
         const plain = result.headers.get('content-type')?.startsWith('text/plain');
         throw new Error(plain ? await result.text() : 'Could not generate this voiceover.');
       }
-      const next = new URL(result.url);
+      const job = result.status === 202
+        ? await waitForMediaJob((await result.json()).statusUrl, voiceStatus, 'Generating narration')
+        : null;
+      const next = new URL(job?.next || result.url, location.origin);
       voiceForm.dataset.unsaved = 'false';
       try { sessionStorage.removeItem(voiceDraftKey); } catch {}
       document.dispatchEvent(new Event('studio-allow-navigation'));
@@ -243,6 +273,7 @@
           const plain = result.headers.get('content-type')?.startsWith('text/plain');
           throw new Error(plain ? await result.text() : 'Could not trim this clip.');
         }
+        if (result.status === 202) await waitForMediaJob((await result.json()).statusUrl, feedback, 'Saving audio trim');
         document.dispatchEvent(new Event('studio-allow-navigation'));
         location.reload();
       } catch (error) {
@@ -295,18 +326,24 @@
           url.searchParams.set('filename', file.name);
           if (mediaType?.value === 'image') url.searchParams.set('seconds', form.elements.seconds.value);
           if (mediaType?.value === 'video') url.searchParams.set('sound', form.elements.sound.value);
-          await new Promise((resolve, reject) => {
+          const job = await new Promise((resolve, reject) => {
             const upload = new XMLHttpRequest();
             upload.open('POST', url);
             upload.upload.onprogress = ({lengthComputable, loaded, total}) => {
               if (lengthComputable) status.textContent = file.name + ' · ' +
                 (loaded === total ? 'Processing' : Math.round(100 * loaded / total) + '% uploaded');
             };
-            upload.onload = () => upload.status >= 200 && upload.status < 300 ? resolve() :
-              reject(new Error(upload.status < 500 ? upload.responseText : 'Import failed.'));
+            upload.onload = () => {
+              if (upload.status === 202) {
+                try { resolve(JSON.parse(upload.responseText)); }
+                catch { reject(new Error('Could not read the upload status.')); }
+              } else if (upload.status >= 200 && upload.status < 300) resolve(null);
+              else reject(new Error(upload.status < 500 ? upload.responseText : 'Import failed. Try again.'));
+            };
             upload.onerror = () => reject(new Error('Connection lost. Try again.'));
             upload.send(file);
           });
+          if (job) await waitForMediaJob(job.statusUrl, status, file.name + ' · Finalizing import');
         } catch (error) { errors.push(file.name + ' — ' + error.message); }
       }
       if (files.length > errors.length) {
@@ -469,7 +506,11 @@
         const result = await fetch(cutForm.action, {
           method: 'POST', body: fields,
         });
-        if (!result.ok) throw new Error(await result.text());
+        if (!result.ok) {
+          const plain = result.headers.get('content-type')?.startsWith('text/plain');
+          throw new Error(plain ? await result.text() : 'Could not save this cut. Try again.');
+        }
+        if (result.status === 202) await waitForMediaJob((await result.json()).statusUrl, feedback, 'Saving cut');
         const next = new URL(location.href);
         next.search = '?video=saved';
         next.hash = 'video-workspace';
@@ -487,6 +528,11 @@
 
   async function checkExport() {
     try {
+      const status = await fetch(location.pathname + '/exports', { cache: 'no-store' });
+      if (status.ok && ['queued', 'rendering'].includes((await status.json()).status)) {
+        setTimeout(checkExport, 4000);
+        return;
+      }
       const result = await fetch(location.pathname, { cache: 'no-store' });
       if (result.ok) {
         const page = new DOMParser().parseFromString(await result.text(), 'text/html');
@@ -499,7 +545,7 @@
         }
       }
     } catch {}
-    setTimeout(checkExport, 2000);
+    setTimeout(checkExport, 4000);
   }
-  if (document.querySelector('#exports').dataset.rendering === 'true') setTimeout(checkExport, 2000);
+  if (document.querySelector('#exports').dataset.rendering === 'true') setTimeout(checkExport, 4000);
 })();
