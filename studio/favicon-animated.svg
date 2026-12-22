@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Creator Studio">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .light { animation: light 5s ease-in-out infinite; }
+      .play { animation: breathe 5s ease-in-out infinite; }
+    }
+    @keyframes light { 0%, 16%, 72%, 100% { opacity: 0; transform: translateX(-23px); } 43% { opacity: .09; transform: translateX(10px); } 58% { opacity: 0; transform: translateX(33px); } }
+    @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .92; } }
+  </style>
+  <defs><clipPath id="icon"><rect width="32" height="32" rx="9"/></clipPath></defs>
+  <g transform="rotate(-6 16 16)">
+    <rect width="32" height="32" rx="9" fill="#23382b"/>
+    <g clip-path="url(#icon)"><path class="light" d="M-8 0H2L17 32H7Z" fill="#ffb46e" opacity="0"/></g>
+    <path class="play" d="M11 8 24 16 11 24Z" fill="#ffb46e"/>
+  </g>
+</svg>

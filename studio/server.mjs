@@ -21,6 +21,7 @@ import { welcomeView } from './welcome-view.mjs';
 import { sessionCookie } from './accounts.mjs';
 import { googleRoutes } from './google-auth.mjs';
 import { authPage, googleButton } from './auth-view.mjs';
+import { faviconLinks } from './public-view.mjs';
 
 let publicUrl = null;
 try {
@@ -71,6 +72,9 @@ const welcomeFiles = new Map([
   ['/auth.css', ['text/css; charset=utf-8', './auth.css']],
   ['/auth-client.js', ['text/javascript; charset=utf-8', './auth-client.js']],
   ['/google-mark.svg', ['image/svg+xml', './google-mark.svg']],
+  ['/favicon.svg', ['image/svg+xml', './favicon.svg']],
+  ['/favicon-animated.svg', ['image/svg+xml', './favicon-animated.svg']],
+  ...[16, 32, 48].map(size => [`/favicon-${size}.png`, ['image/png', `./favicon-${size}.png`]]),
   ['/welcome.css', ['text/css; charset=utf-8', './welcome.css']],
   ['/welcome-client.js', ['text/javascript; charset=utf-8', './welcome-client.js']],
   ...['market', 'griddle', 'tacos'].map(name =>
@@ -105,6 +109,7 @@ function page(response, title, content, status = 200, workspace = false, heading
 <script src="/theme.js"></script>
 <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
 <title>${escapeHtml(title)} · Creator Studio</title>
+${faviconLinks}
 <style>
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui}
 header,main{max-width:1240px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line)}

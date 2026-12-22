@@ -1,5 +1,16 @@
 (() => {
   const story = document.querySelector('.story');
+  const contact = document.querySelector('.contact-section');
+  if (contact && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    contact.classList.add('is-pending');
+    const contactObserver = new IntersectionObserver(entries => {
+      if (!entries[0].isIntersecting) return;
+      contact.classList.remove('is-pending');
+      contact.classList.add('is-visible');
+      contactObserver.disconnect();
+    }, { threshold: .12 });
+    contactObserver.observe(contact);
+  }
   const panel = story.querySelector('.sticky-workspace');
   const floatingShot = document.querySelector('.floating-shot');
   const chapters = [...story.querySelectorAll('.chapter')];

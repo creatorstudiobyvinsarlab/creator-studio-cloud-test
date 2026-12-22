@@ -1,4 +1,4 @@
-import { action, footer, header } from './public-view.mjs';
+import { action, contactSection, faviconLinks, footer, header } from './public-view.mjs';
 
 const clips = [['market', 'Night market'], ['griddle', 'On the griddle'], ['tacos', 'The final plate']];
 const chapters = [
@@ -52,6 +52,7 @@ export function welcomeView(signedIn, toggle) {
   const url = signedIn ? '/projects' : '/login';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Follow a street food reel from raw media to a finished MP4 in Creator Studio."><title>Creator Studio · From footage to final cut</title>
+  ${faviconLinks}
   <script src="/theme.js"></script><link rel="stylesheet" href="/welcome.css"><script defer src="/welcome-client.js"></script></head>
   <body>${header(toggle,signedIn)}<main id="main">
   <section class="hero shell"><div><p class="label"><i></i> Browser video editor</p><h1>Turn your clips into a <em>finished video.</em></h1><p class="intro">Add footage, images, and audio. Generate AI voiceovers, trim and arrange clips, and export Shorts, Reels, or landscape videos.</p><div class="actions">${action(url)}<a class="button secondary" href="#demo">See How It Works ↓</a></div></div>${heroFilm()}</section>
@@ -62,5 +63,5 @@ export function welcomeView(signedIn, toggle) {
   <section id="why" class="benefits shell"><div><p class="label">Why Creator Studio</p><h2>Everything you need. Nothing you don't.</h2><p class="benefit-lead">Your project. Your files. All in one place.</p></div>
   <dl id="features"><dt>Project folders</dt><dd>Keep each project's videos, images, and audio together.</dd><dt>AI voice generation</dt><dd>Turn your narration script into a voiceover with your choice of voice and language.</dd><dt>One workflow</dt><dd>Move from organizing footage to trimming, previewing, and exporting in the same project.</dd><dt>Room for both formats</dt><dd>Frame vertical Shorts and Reels or cut a landscape video.</dd></dl></section>
   <section class="shell price" id="pricing"><p class="label">Pricing</p><h2>Pricing Coming Soon.</h2></section>
-  <section class="closing"><div class="shell"><div class="ending-strip" aria-hidden="true">${clipStrip()}</div><h2>Your next video starts here.</h2><p>Bring your footage, organize your clips, and turn your ideas into finished videos.</p>${action(url)}</div></section></main>${footer(signedIn)}</body></html>`;
+  <section class="closing"><div class="shell"><div class="ending-strip" aria-hidden="true">${clipStrip()}</div><h2>Your next video starts here.</h2><p>Bring your footage, organize your clips, and turn your ideas into finished videos.</p>${action(url)}</div></section>${contactSection()}</main>${footer(signedIn)}</body></html>`;
 }

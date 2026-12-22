@@ -1,4 +1,4 @@
-import { header } from './public-view.mjs';
+import { faviconLinks, header } from './public-view.mjs';
 const scenes = [
   ['market', 'Night market'],
   ['griddle', 'On the griddle'],
@@ -29,6 +29,7 @@ export function authPage(response, title, content, status, themePicker, escapeHt
   response.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Creator Studio</title>
+${faviconLinks}
 <script src="/theme.js"></script><link rel="stylesheet" href="/welcome.css"><link rel="stylesheet" href="/auth.css"><script src="/auth-client.js" defer></script>
 </head><body class="auth-page">
 ${header(themePicker)}

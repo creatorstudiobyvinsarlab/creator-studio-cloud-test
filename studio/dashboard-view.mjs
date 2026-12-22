@@ -1,4 +1,4 @@
-import { brand } from './public-view.mjs';
+import { brand, faviconLinks } from './public-view.mjs';
 
 const categories = new Map([['9:16', 'Shorts &amp; Reels'], ['16:9', 'Long Videos']]);
 
@@ -65,7 +65,7 @@ export function dashboardView(projects, escapeHtml, themePicker, email) {
   </section>` : '';
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Projects · Creator Studio</title><script src="/theme.js"></script><link rel="stylesheet" href="/welcome.css"><link rel="stylesheet" href="/dashboard.css">
+    <title>Projects · Creator Studio</title>${faviconLinks}<script src="/theme.js"></script><link rel="stylesheet" href="/welcome.css"><link rel="stylesheet" href="/dashboard.css">
     <script src="/design-client.js" defer></script></head><body class="projects-page">
     <a class="skip skip-link" href="#main-content">Skip to projects</a>
     <header><div class="shell top">${brand()}<div class="tools">${themePicker}
