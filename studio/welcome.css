@@ -400,9 +400,11 @@ h2 { font-size:clamp(2.25rem,4.6vw,4.9rem); line-height:1.03; letter-spacing:-.0
 footer.shell { display:grid; grid-template-columns:1fr 1fr; gap:24px; padding-block:42px 20px; }footer p { font-size:.85rem; color:var(--dim); margin-top:8px; }footer nav { display:flex; flex-wrap:wrap; align-content:start; justify-content:flex-end; gap:10px 18px; font-size:.85rem; }
 .copyright { grid-column:1/-1; border-top:1px solid var(--rule); padding-top:18px; text-align:center; }
 @media(prefers-reduced-motion:no-preference) {
-  .contact-section.is-pending .contact-intro,.contact-section.is-pending .contact-action { opacity:0; transform:translateY(18px); }
-  .contact-section.is-visible .contact-intro,.contact-section.is-visible .contact-action { opacity:1; transform:translateY(0); transition:opacity .65s ease,transform .65s ease; }
-  .contact-section.is-visible .contact-action { transition-delay:.13s; }
+  .contact-section.is-pending .contact-eyebrow,.contact-section.is-pending .contact-intro h2,.contact-section.is-pending .contact-intro>p:last-child,.contact-section.is-pending .contact-action { opacity:0; transform:translateY(18px); }
+  .contact-section.is-visible .contact-eyebrow,.contact-section.is-visible .contact-intro h2,.contact-section.is-visible .contact-intro>p:last-child,.contact-section.is-visible .contact-action { opacity:1; transform:translateY(0); transition:opacity .65s ease,transform .65s ease; }
+  .contact-section.is-visible .contact-intro h2 { transition-delay:.08s; }
+  .contact-section.is-visible .contact-intro>p:last-child { transition-delay:.16s; }
+  .contact-section.is-visible .contact-action { transition-delay:.24s; }
 }
 @media(max-width:1040px) { .wide { display:none; }.menu { display:block; } }
 @media(max-width:1000px) { .contact-layout { grid-template-columns:1fr; gap:42px; }.contact-art { margin-bottom:24px; } }
