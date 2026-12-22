@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 
 
 const maxBytes = 250 * 1024 * 1024;
+const cloudVideoPreset = durationMs => durationMs <= 20_000 ? 'superfast' : 'veryfast';
 const formats = {
   '.mp4': ['video', 'video/mp4', 'mov', 'h264'],
   '.wav': ['audio', 'audio/wav', 'wav', 'pcm_s16le'],
@@ -215,9 +216,10 @@ async function cutVideoFiles(projects, projectId, source, form) {
     const encoding = fullCloudClip
       ? ['-c:v', 'copy', '-c:a', 'aac']
       : ['-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset',
-        projects.uploadLimit ? 'veryfast' : 'fast', ...(projects.uploadLimit ? ['-threads', '1'] : []), '-c:a', 'aac'];
+        projects.uploadLimit ? cloudVideoPreset(endMs - startMs) : 'fast',
+        ...(projects.uploadLimit ? ['-threads', '1'] : []), '-c:a', 'aac'];
     await probeFile('ffmpeg', [
-      '-nostdin', '-v', 'error', '-n', '-ss', String(startMs / 1000),
+      '-nostdin', '-v', 'error', '-n', ...(projects.uploadLimit ? ['-filter_threads', '1'] : []), '-ss', String(startMs / 1000),
       '-i', projects.mediaPath(projectId, source.kind, source.id),
       ...(fullCloudClip ? [] : ['-t', String((endMs - startMs) / 1000)]),
       '-map', '0:v:0', '-map', '0:a:0?', ...encoding, '-movflags', '+faststart', '-f', 'mp4', partial,
@@ -247,14 +249,29 @@ export async function renderAssembly(projects, project, id, cuts, audioClips, mu
     () => renderAssemblyFiles(projects, project, id, cuts, audioClips, music), renderMs);
 }
 
+async function matchesExportProfile(path, width, height) {
+  const { stdout } = await probeFile('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=codec_name,width,height,pix_fmt,sample_aspect_ratio,avg_frame_rate,r_frame_rate:stream_side_data=rotation:stream_tags=rotate',
+    '-of', 'json', path,
+  ], { timeout: 15000, windowsHide: true });
+  const video = JSON.parse(stdout).streams?.[0];
+  return video?.codec_name === 'h264' && video.width === width && video.height === height &&
+    video.pix_fmt === 'yuv420p' && video.sample_aspect_ratio === '1:1' &&
+    video.avg_frame_rate === '30/1' && video.r_frame_rate === '30/1' &&
+    !Number(video.tags?.rotate ?? 0) &&
+    !video.side_data_list?.some(side => Number(side.rotation ?? 0));
+}
+
 async function renderAssemblyFiles(projects, project, id, cuts, audioClips, music) {
   const finalPath = projects.exportPath(project.id, id);
   const workspace = projects.exportWorkPath(project.id, id);
   const work = join(workspace, randomUUID());
   await mkdir(work, { recursive: true });
   const [width, height] = project.aspect_ratio === '9:16' ? [1080, 1920] : [1920, 1080];
+  const totalDurationMs = cuts.reduce((ms, clip) => ms + clip.endMs - clip.startMs, 0);
   const scale = projects.uploadLimit
-    ? `scale=w='max(2,trunc(min(${width},${height}*dar)/2)*2)':h='max(2,trunc(min(${height},${width}/dar)/2)*2)',setsar=1`
+    ? `scale=w='max(2,trunc(min(${width},${height}*dar)/2)*2)':h='max(2,trunc(min(${height},${width}/dar)/2)*2)':flags=bilinear,setsar=1`
     : `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1`;
   const filter = [
     scale,
@@ -278,11 +295,19 @@ async function renderAssemblyFiles(projects, project, id, cuts, audioClips, musi
       const key = keyFor(cut);
       if (normalized.has(key)) continue;
       await projects.ensureSlice?.(project.id, cut.id);
+      const sourcePath = projects.slicePath(project.id, cut.id);
       const name = `clip-${normalized.size}.mp4`;
+      // A single untrimmed clip that already meets the export profile can
+      // retain its encoded video. Mixed clips still share a normalized profile.
+      const canCopy = projects.uploadLimit && cuts.length === 1 &&
+        cut.startMs === 0 && cut.endMs === cut.sourceDurationMs &&
+        await matchesExportProfile(sourcePath, width, height).catch(() => false);
+      const videoEncoding = canCopy ? ['-c:v', 'copy'] :
+        ['-vf', filter, '-c:v', 'libx264', '-preset', projects.uploadLimit ? cloudVideoPreset(totalDurationMs) : 'fast',
+          ...(projects.uploadLimit ? ['-threads', '1'] : [])];
       await run([
-        ...inputArgs(cut, projects.slicePath(project.id, cut.id)), '-map', '0:v:0', '-vf', filter,
-        '-an', '-c:v', 'libx264', '-preset', projects.uploadLimit ? 'veryfast' : 'fast',
-        ...(projects.uploadLimit ? ['-threads','1'] : []), '-video_track_timescale', '30000', name,
+        ...inputArgs(cut, sourcePath), '-map', '0:v:0', '-an', ...videoEncoding,
+        '-video_track_timescale', '30000', name,
       ]);
       normalized.set(key, name);
       if (hasClipSound) {
@@ -349,7 +374,7 @@ async function renderAssemblyFiles(projects, project, id, cuts, audioClips, musi
         audio?.codec_name !== 'aac') {
       throw new Error('The rendered MP4 did not match the export profile.');
     }
-    const expected = cuts.reduce((ms, clip) => ms + clip.endMs - clip.startMs, 0) / 1000;
+    const expected = totalDurationMs / 1000;
     // Normalization rounds individual cuts to the nearest frame.
     const tolerance = (cuts.length + 1) / 30 + 0.1;
     if (![video, audio].every(stream => Number.isFinite(Number(stream.duration)) && Number(stream.duration) >= expected - tolerance)) {
