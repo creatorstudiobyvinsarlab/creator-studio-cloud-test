@@ -405,6 +405,7 @@ footer.shell { display:grid; grid-template-columns:1fr 1fr; gap:24px; padding-bl
   .contact-section.is-visible .contact-action { transition-delay:.13s; }
 }
 @media(max-width:1040px) { .wide { display:none; }.menu { display:block; } }
+@media(max-width:1000px) { .contact-layout { grid-template-columns:1fr; gap:42px; }.contact-art { margin-bottom:24px; } }
 @media(max-width:760px) {
   .hero,.benefits,.voice-feature { grid-template-columns:1fr; }.hero { gap:32px; }.hero h1 { max-width:15ch; }.benefits,.voice-feature { gap:28px; }.benefits dl { scroll-margin-top:10px; }
   .contact-layout { grid-template-columns:1fr; gap:46px; }.contact-intro h2 { font-size:clamp(4.4rem,13vw,7rem); }.contact-art { margin-bottom:24px; }
